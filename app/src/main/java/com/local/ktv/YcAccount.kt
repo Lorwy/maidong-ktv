@@ -310,17 +310,25 @@ object YcAccount {
     /** 是否已登录有效账号（服务端直链接口已强制鉴权） */
     val loggedIn: Boolean get() = userId > 0
 
+    /** 曲库版本号原始响应（含服务端错误信息） */
+    fun songDbVersionResult(): YcTcpResponse = command("GET_SONG_DB_VERSION")
+
     /** 曲库版本号（服务端当前版本；不含直链，公开） */
     fun songDbVersion(): String {
-        val resp = command("GET_SONG_DB_VERSION")
+        val resp = songDbVersionResult()
         return if (resp.ok) resp.data.trim() else ""
+    }
+
+    /** 曲库索引缓存直链原始响应（含服务端错误信息）；必须已登录 */
+    fun songIndexUrlResult(): YcTcpResponse {
+        val uid = userId
+        if (uid <= 0) return YcTcpResponse("ERROR", "未登录 YC 账号", "")
+        return command("GET_SONG_INDEX_URL|$uid")
     }
 
     /** 曲库索引缓存直链（song_index_{version}.cache）；必须已登录 */
     fun songIndexUrl(): String {
-        val uid = userId
-        if (uid <= 0) return ""
-        val resp = command("GET_SONG_INDEX_URL|$uid")
+        val resp = songIndexUrlResult()
         return if (resp.ok) resp.data.trim() else ""
     }
 

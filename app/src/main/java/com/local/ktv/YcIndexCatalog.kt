@@ -30,6 +30,10 @@ class YcIndexCatalog(private val context: Context) : SongCatalog {
     @Volatile private var idx: YcSongIndex.Idx? = null
     @Volatile private var version: String = ""
 
+    /** 最近一次加载或下载失败的具体原因，供界面展示排查。 */
+    @Volatile var lastError: String? = null
+        private set
+
     /** 下载与解析进度（0..100），完整索引就绪时才报告 100。 */
     @Volatile var onProgress: ((Int) -> Unit)? = null
 
@@ -41,9 +45,22 @@ class YcIndexCatalog(private val context: Context) : SongCatalog {
 
     /** 同版复用，新版完整解析并落盘后才替换当前索引。 */
     fun refresh(): Boolean {
-        if (!YcAccount.loggedIn) return false
-        val nextVersion = YcAccount.songDbVersion()
-        if (nextVersion.isEmpty()) return false
+        lastError = null
+        if (!YcAccount.loggedIn) {
+            lastError = "未登录 YC 账号"
+            return false
+        }
+        val verResp = runCatching { YcAccount.songDbVersionResult() }.getOrElse {
+            lastError = "连接 YC 服务器失败：${it.message ?: it.javaClass.simpleName}"
+            Log.w(TAG, lastError, it)
+            return false
+        }
+        val nextVersion = if (verResp.ok) verResp.data.trim() else ""
+        if (nextVersion.isEmpty()) {
+            lastError = "获取 YC 曲库版本失败：${verResp.message.ifBlank { verResp.status }}"
+            Log.w(TAG, lastError.orEmpty())
+            return false
+        }
         if (idx != null && version == nextVersion) return true
         val cache = YcSongIndex.cacheFile(context, nextVersion)
         val loaded = YcSongIndex.load(cache) ?: downloadIndex(cache) ?: return false
@@ -65,8 +82,17 @@ class YcIndexCatalog(private val context: Context) : SongCatalog {
     // ---------------- 索引下载 ----------------
 
     private fun downloadIndex(target: File): YcSongIndex.Idx? {
-        val url = YcAccount.songIndexUrl()
-        if (url.isEmpty()) return null
+        val urlResp = runCatching { YcAccount.songIndexUrlResult() }.getOrElse {
+            lastError = "获取 YC 索引地址异常：${it.message ?: it.javaClass.simpleName}"
+            Log.w(TAG, lastError, it)
+            return null
+        }
+        val url = if (urlResp.ok) urlResp.data.trim() else ""
+        if (url.isEmpty()) {
+            lastError = "获取 YC 索引地址失败：${urlResp.message.ifBlank { urlResp.status }}"
+            Log.w(TAG, lastError.orEmpty())
+            return null
+        }
         val tmp = File.createTempFile("yc-index-", ".tmp", target.parentFile)
         try {
             val conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -76,6 +102,12 @@ class YcIndexCatalog(private val context: Context) : SongCatalog {
                 setRequestProperty("User-Agent", YcDataSourceFactory.USER_AGENT)
             }
             try {
+                val status = conn.responseCode
+                if (status !in 200..299) {
+                    lastError = "下载 YC 索引失败：HTTP $status"
+                    Log.w(TAG, lastError.orEmpty())
+                    return null
+                }
                 val total = conn.contentLengthLong
                 var downloaded = 0L
                 var reported = -1
@@ -101,10 +133,15 @@ class YcIndexCatalog(private val context: Context) : SongCatalog {
             } finally {
                 conn.disconnect()
             }
-            val loaded = YcSongIndex.load(tmp) ?: return null
+            val loaded = YcSongIndex.load(tmp)
+            if (loaded == null) {
+                lastError = "解析 YC 索引失败（文件异常或内存不足）"
+                return null
+            }
             check(tmp.renameTo(target)) { "无法保存 YC 曲库索引" }
             return loaded
         } catch (e: Exception) {
+            lastError = "下载 YC 索引失败：${e.message ?: e.javaClass.simpleName}"
             Log.w(TAG, "索引下载失败", e)
             return null
         } finally {

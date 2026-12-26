@@ -386,6 +386,10 @@ class MainActivity : AppCompatActivity() {
             main.postDelayed(storageRefreshRunnable, 700L)
         }
     }
+    private var inAppToastView: TextView? = null
+    private val hideInAppToastRunnable = Runnable {
+        inAppToastView?.visibility = View.GONE
+    }
     private var autoDeleteSongs = true
     private val cacheCleanupLock = Any()
     @Volatile private var protectedCacheNames: Set<String> = emptySet()
@@ -608,7 +612,9 @@ class MainActivity : AppCompatActivity() {
                     // 不是网络/空间问题，纯粹缺登录态：给登录入口，而不是让用户反复点「重试」
                     showDatabaseAuthFailure()
                 } else {
-                    val reason = bootstrapError?.message.orEmpty().ifBlank { "未找到可用曲库" }
+                    val catalogError = (library.muse as? YcIndexCatalog)?.lastError
+                    val reason = catalogError?.takeIf { it.isNotBlank() }
+                        ?: bootstrapError?.message.orEmpty().ifBlank { "未找到可用曲库" }
                     showDatabaseLoadingFailure("曲库初始化失败：$reason", if (ycMode) ::restoreIgebaCatalog else null)
                 }
             }
@@ -8515,12 +8521,19 @@ class MainActivity : AppCompatActivity() {
     private fun showCatalogSourceDialog() {
         val sources = arrayOf(SongLibrary.CATALOG_SOURCE_IGEBA, SongLibrary.CATALOG_SOURCE_YC)
         val labels = arrayOf("i歌霸目录（本地数据库）", "YC 曲库（服务端全量索引·在线播放）")
-        var pending = sources.indexOf(library.catalogSource).coerceAtLeast(0)
+        val current = sources.indexOf(library.catalogSource).coerceAtLeast(0)
+        var pending = current
         AlertDialog.Builder(this)
             .setTitle("曲库来源")
             .setSingleChoiceItems(labels, pending) { _, index -> pending = index }
             .setNegativeButton("取消", null)
-            .setPositiveButton("确认切换") { _, _ -> applyCatalogSource(sources[pending]) }
+            .setPositiveButton("确认切换") { _, _ ->
+                if (pending == current) {
+                    toast("当前已是${if (sources[current] == SongLibrary.CATALOG_SOURCE_YC) " YC 曲库" else " i歌霸目录"}（请先按确认键勾选目标项）")
+                } else {
+                    applyCatalogSource(sources[pending])
+                }
+            }
             .create().showForTv()
     }
 
@@ -8557,10 +8570,11 @@ class MainActivity : AppCompatActivity() {
                 library.onCatalogProgress = null
                 databaseBootstrapRunning = false
                 showDatabaseLoading(false, "", null)
+                val catalogError = (candidate as? YcIndexCatalog)?.lastError
                 if (opened == null) {
                     candidate.close()
                     if (needsLogin) showYcAccountDialog(afterLogin = { applyCatalogSource(source) })
-                    else toast("曲库加载失败，请检查网络后重试")
+                    else toast(catalogError?.takeIf { it.isNotBlank() } ?: "曲库加载失败，请检查网络后重试")
                     return@post
                 }
                 val previous = library.activateCatalog(source, candidate)
@@ -10337,7 +10351,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toast(text: String?) {
-        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        val message = text?.trim().orEmpty()
+        if (message.isEmpty()) return
+        val showBanner = Runnable {
+            if (isFinishing || isDestroyed) return@Runnable
+            val root = findViewById<FrameLayout?>(R.id.layout_root)
+            if (root == null) {
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                return@Runnable
+            }
+            val banner = inAppToastView ?: TextView(this).apply {
+                textSize = 18f
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                setPadding(dp(26), dp(14), dp(26), dp(14))
+                elevation = dp(40).toFloat()
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(24).toFloat()
+                    setColor(Color.argb(235, 24, 20, 46))
+                    setStroke(dp(1), Color.argb(120, 255, 255, 255))
+                }
+                val lp = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
+                ).apply {
+                    bottomMargin = dp(56)
+                    leftMargin = dp(40)
+                    rightMargin = dp(40)
+                }
+                root.addView(this, lp)
+                inAppToastView = this
+            }
+            banner.text = message
+            banner.visibility = View.VISIBLE
+            banner.bringToFront()
+            main.removeCallbacks(hideInAppToastRunnable)
+            main.postDelayed(hideInAppToastRunnable, 3500L)
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) showBanner.run() else main.post(showBanner)
     }
 
     private fun prefs(): SharedPreferences? {

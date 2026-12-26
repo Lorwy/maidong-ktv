@@ -80,12 +80,12 @@ class SongLibrary {
     fun selectCatalogSource(source: String) {
         activateCatalog(source, createCatalog(source)).close()
     }
-    /** 启动时恢复上次选择的曲库来源 */
+    /** 启动时恢复上次选择的曲库来源（首次启动默认使用 YC 曲库） */
     fun restoreCatalogSource(context: android.content.Context) {
         appContext = context.applicationContext
         val saved = context.applicationContext
             .getSharedPreferences(PREF_SOURCE, android.content.Context.MODE_PRIVATE)
-            .getString(KEY_SOURCE, CATALOG_SOURCE_IGEBA) ?: CATALOG_SOURCE_IGEBA
+            .getString(KEY_SOURCE, CATALOG_SOURCE_YC) ?: CATALOG_SOURCE_YC
         if (saved == CATALOG_SOURCE_YC) selectCatalogSource(CATALOG_SOURCE_YC)
     }
 
