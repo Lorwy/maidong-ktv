@@ -80,8 +80,8 @@
 - **survive_thrive** 适配电视存储路径，修复排行榜渲染和手机搜索超时。 [DHJ151250](https://gitee.com/DHJ151250) · [PR #3](https://gitee.com/yangyachao-X/maidong-ktv/pulls/3)
 - **GJtest2024** 修复全屏播放进度条的遥控器焦点与拖动，增加本地、NAS 直读和需下载三种歌曲来源标识。 [GJ20261108](https://gitee.com/GJ20261108) · [PR #1](https://gitee.com/yangyachao-X/maidong-ktv/pulls/1) · [PR #2](https://gitee.com/yangyachao-X/maidong-ktv/pulls/2)
 
-## 赞助支持
+## 仓库来源说明
 
-- 感谢各位的使用与支持，留下您的一点小心意，请我媳妇儿喝杯奶茶吧~~
+本仓库基于上游仓库 [yangyachao-X/maidong-ktv](https://gitee.com/yangyachao-X/maidong-ktv) 的 [`feature/igeba-media`](https://gitee.com/yangyachao-X/maidong-ktv/tree/feature/igeba-media) 分支（v3.0.4）同步而来，用于解决原旧版仓库（v1.5.10）单一歌源失效/提示设备未授权导致无法下载的问题。
 
-![输入图片说明](WX_resized.jpg)
+本版本引入了上游的 YC 曲库、i歌霸曲库、OpenList 网盘直读以及本地 / U 盘播放能力，并移除了原 README 中的赞助支持与收款二维码图片。
